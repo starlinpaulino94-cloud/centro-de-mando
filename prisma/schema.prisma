@@ -1,0 +1,405 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id            String    @id
+  email         String    @unique
+  name          String?
+  avatarUrl     String?
+  bio           String?   @db.Text
+  timezone      String    @default("UTC")
+  locale        String    @default("en")
+  isActive      Boolean   @default(true)
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  workspaces    WorkspaceMember[]
+  ownedWorkspaces Workspace[] @relation("WorkspaceOwner")
+  favorites     Favorite[]
+  shortcuts     Shortcut[]
+  notifications Notification[]
+  activities    Activity[]
+  auditLogs     AuditLog[]
+  settings      UserSettings?
+  invitationsSent Invitation[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model Workspace {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?  @db.Text
+  logoUrl     String?
+  color       String   @default("#6366f1")
+  ownerId     String
+  isPersonal  Boolean  @default(false)
+  plan        Plan     @default(FREE)
+  settings    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner       User             @relation("WorkspaceOwner", fields: [ownerId], references: [id])
+  members     WorkspaceMember[]
+  folders     Folder[]
+  apps        Application[]
+  projects    Project[]
+  companies   Company[]
+  tags        Tag[]
+  categories  Category[]
+  invitations Invitation[]
+  activities  Activity[]
+
+  @@index([ownerId])
+  @@index([slug])
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id           String         @id @default(cuid())
+  userId       String
+  workspaceId  String
+  role         WorkspaceRole  @default(MEMBER)
+  joinedAt     DateTime       @default(now())
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace    Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+  @@map("workspace_members")
+}
+
+model Invitation {
+  id           String         @id @default(cuid())
+  email        String
+  workspaceId  String
+  role         WorkspaceRole  @default(MEMBER)
+  token        String         @unique
+  invitedById  String
+  expiresAt    DateTime
+  acceptedAt   DateTime?
+  createdAt    DateTime       @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedBy User      @relation(fields: [invitedById], references: [id])
+
+  @@index([workspaceId])
+  @@index([token])
+  @@map("invitations")
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum Plan {
+  FREE
+  PRO
+  TEAM
+  ENTERPRISE
+}
+
+model Folder {
+  id           String   @id @default(cuid())
+  name         String
+  description  String?  @db.Text
+  icon         String?
+  color        String?
+  parentId     String?
+  workspaceId  String
+  order        Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent       Folder?   @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children     Folder[]  @relation("FolderHierarchy")
+  apps         Application[]
+
+  @@index([workspaceId])
+  @@index([parentId])
+  @@map("folders")
+}
+
+model Tag {
+  id          String   @id @default(cuid())
+  name        String
+  color       String   @default("#6366f1")
+  workspaceId String
+  createdAt   DateTime @default(now())
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  apps        ApplicationTag[]
+
+  @@unique([workspaceId, name])
+  @@map("tags")
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String
+  description String?  @db.Text
+  icon        String?
+  color       String?
+  workspaceId String
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  apps        Application[]
+
+  @@unique([workspaceId, name])
+  @@map("categories")
+}
+
+model Application {
+  id              String   @id @default(cuid())
+  name            String
+  description     String?  @db.Text
+  url             String
+  iconUrl         String?
+  logoUrl         String?
+  folderId        String?
+  workspaceId     String
+  categoryId      String?
+  isFavorite      Boolean  @default(false)
+  isPinned        Boolean  @default(false)
+  launchCount     Int      @default(0)
+  lastLaunchedAt  DateTime?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  folder          Folder?         @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  category        Category?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  tags            ApplicationTag[]
+  favorites       Favorite[]
+  activities      Activity[]
+
+  @@index([workspaceId])
+  @@index([folderId])
+  @@index([categoryId])
+  @@map("applications")
+}
+
+model ApplicationTag {
+  applicationId String
+  tagId         String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  tag           Tag         @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([applicationId, tagId])
+  @@map("application_tags")
+}
+
+model Project {
+  id           String   @id @default(cuid())
+  name         String
+  description  String?  @db.Text
+  icon         String?
+  color        String?
+  workspaceId  String
+  isArchived   Boolean  @default(false)
+  startDate    DateTime?
+  endDate      DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@map("projects")
+}
+
+model Company {
+  id          String   @id @default(cuid())
+  name        String
+  domain      String?  @unique
+  logoUrl     String?
+  description String?  @db.Text
+  workspaceId String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@map("companies")
+}
+
+model Favorite {
+  id            String       @id @default(cuid())
+  userId        String
+  applicationId String
+  createdAt     DateTime     @default(now())
+
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application   Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, applicationId])
+  @@index([userId])
+  @@map("favorites")
+}
+
+model Shortcut {
+  id          String          @id @default(cuid())
+  userId      String
+  name        String
+  key         String
+  action      ShortcutAction  @default(OPEN_APP)
+  targetId    String?
+  targetType  String?
+  order       Int             @default(0)
+  isGlobal    Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("shortcuts")
+}
+
+enum ShortcutAction {
+  OPEN_APP
+  OPEN_URL
+  RUN_COMMAND
+  SEARCH
+  NEW_TAB
+}
+
+model UserSettings {
+  id                    String      @id @default(cuid())
+  userId                String      @unique
+  theme                 Theme       @default(SYSTEM)
+  density               Density     @default(COMFORTABLE)
+  sidebarCollapsed      Boolean     @default(false)
+  reducedMotion         Boolean     @default(false)
+  language              String      @default("en")
+  dateFormat            String      @default("YYYY-MM-DD")
+  timeFormat            TimeFormat  @default(H24)
+  weekStart             WeekStart   @default(MONDAY)
+  notificationsEnabled  Boolean     @default(true)
+  emailNotifications    Boolean     @default(true)
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+
+  user                  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
+enum Theme {
+  LIGHT
+  DARK
+  SYSTEM
+}
+
+enum Density {
+  COMPACT
+  COMFORTABLE
+  SPACIOUS
+}
+
+enum TimeFormat {
+  H12
+  H24
+}
+
+enum WeekStart {
+  SUNDAY
+  MONDAY
+}
+
+model Notification {
+  id        String             @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String?            @db.Text
+  data      Json?
+  readAt    DateTime?
+  createdAt DateTime           @default(now())
+
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+  ERROR
+  INVITATION
+  MENTION
+  SYSTEM
+}
+
+model Activity {
+  id           String   @id @default(cuid())
+  userId       String
+  workspaceId  String?
+  type         ActivityType
+  entityType   String
+  entityId     String
+  metadata     Json?
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace    Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  application  Application? @relation(fields: [entityId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([workspaceId, createdAt])
+  @@index([entityType, entityId])
+  @@map("activities")
+}
+
+enum ActivityType {
+  CREATED
+  UPDATED
+  DELETED
+  LAUNCHED
+  FAVORITED
+  SHARED
+  LOGIN
+  LOGOUT
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String
+  oldData   Json?
+  newData   Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user      User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
